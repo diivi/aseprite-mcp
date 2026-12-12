@@ -307,6 +307,8 @@ Native filters run Aseprite's own engine commands on a layer and frame:
 | `import_image_as_layer` | Import a PNG into a layer (references, premade parts) |
 | `copy_sprite` | Duplicate the .aseprite file |
 
+`export_sprite` defaults to PNG even when `output_filename` has another extension. For a GIF, set both `output_filename="sprite.gif"` and `format="gif"`. A multi-frame sprite exported as PNG can produce numbered files such as `sprite1.png` and `sprite2.png` rather than a single `sprite.png`.
+
 ### Inspection
 
 | Tool | Description |
