@@ -332,6 +332,8 @@ Batch-mode equivalents of what a human artist gets from the Aseprite UI.
 
 `view_sprite` is the drawing loop's eyes: it returns the picture as MCP image content, so the model sees its work without exporting a file and opening it, and works in clients that cannot read local files. Pick frames with `"3"`, `"1-4"` or `"1,3,6-8"`, `layer_name` to isolate one layer, and `region="x,y,w,h"` to zoom into a detail with rulers still in sprite coordinates.
 
+For `lint_sprite`, set `layer_name` when checking for detached pieces on a sprite with a solid background. Without it, visible layers are checked together, so the background can join pieces that are separate on the drawing layer. Check reported orphan pixels before removing them: a deliberate one-pixel highlight can be reported too.
+
 ### Quality
 
 | Tool | Description |
