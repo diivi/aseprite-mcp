@@ -1,16 +1,18 @@
 import os
 from ..core.commands import AsepriteCommand, lua_escape, reject_traversal
 from ..core.lua import FIND_LAYER
+from ..core.storage import selection, reset_selection
 from .. import mcp
 
 @mcp.tool()
-async def create_canvas(width: int, height: int, filename: str = "canvas.aseprite") -> str:
+async def create_canvas(width: int, height: int, filename: str = "canvas.aseprite", overwrite: bool = False) -> str:
     """Create a new Aseprite canvas with specified dimensions.
 
     Args:
         width: Width of the canvas in pixels
         height: Height of the canvas in pixels
         filename: Name of the output file (default: canvas.aseprite)
+        overwrite: Explicitly replace an existing canvas (default false).
     """
     if width <= 0 or height <= 0:
         return "Width and height must be > 0"
@@ -18,16 +20,18 @@ async def create_canvas(width: int, height: int, filename: str = "canvas.aseprit
     if err:
         return err
 
-    safe_path = lua_escape(filename.replace("\\", "/"))
+    if width * height > 16_777_216 or max(width, height) > 16384:
+        return 'Invalid canvas: maximum 16 megapixels and 16384 per side'
     script = f"""
     local spr = Sprite({width}, {height})
-    spr:saveAs("{safe_path}")
+    spr:saveAs(spr.filename)
     print("OK")
     """
 
-    success, output = AsepriteCommand.execute_lua_script_checked(script)
+    success, output = AsepriteCommand.write_sprite(script, None, filename, overwrite)
 
     if success:
+        reset_selection(filename)
         return f"Canvas created successfully: {filename}"
     else:
         return f"Failed to create canvas: {output}"
@@ -155,7 +159,7 @@ async def add_frame(filename: str) -> str:
 
 @mcp.tool()
 async def set_frame(filename: str, frame_index: int) -> str:
-    """Set the active frame by index (1-based).
+    """Select a frame (1-based) for basic drawing tools in this MCP session.
 
     Args:
         filename: Name of the Aseprite file to modify
@@ -173,17 +177,13 @@ async def set_frame(filename: str, frame_index: int) -> str:
         print("ERROR:Frame index out of range") return
     end
 
-    app.transaction(function()
-        app.activeFrame = spr.frames[idx]
-    end)
-
-    spr:saveAs(spr.filename)
     print("OK")
     """
 
     success, output = AsepriteCommand.execute_lua_script_checked(script, filename)
 
     if success:
+        selection(filename)['frame'] = frame_index
         return f"Active frame set to {frame_index} in {filename}"
     else:
         return f"Failed to set frame: {output}"
@@ -228,7 +228,7 @@ async def set_frame_duration(filename: str, frame_index: int, duration_ms: int) 
 
 @mcp.tool()
 async def set_layer(filename: str, layer_name: str, create_if_missing: bool = False) -> str:
-    """Set the active layer by name.
+    """Select a layer for basic drawing tools in this MCP session.
 
     Args:
         filename: Name of the Aseprite file to modify
@@ -238,7 +238,7 @@ async def set_layer(filename: str, layer_name: str, create_if_missing: bool = Fa
     if not os.path.exists(filename):
         return f"File {filename} not found"
 
-    create_flag = "true" if create_if_missing else "false"
+    save = 'spr:saveAs(spr.filename)' if create_if_missing else ''
     safe_layer_name = lua_escape(layer_name)
 
     script = f"""
@@ -248,25 +248,20 @@ async def set_layer(filename: str, layer_name: str, create_if_missing: bool = Fa
     {FIND_LAYER}
     local target = find_layer(spr, "{safe_layer_name}")
 
-    app.transaction(function()
-        if not target then
-            if {create_flag} then
-                target = spr:newLayer()
-                target.name = "{safe_layer_name}"
-            else
-                return
-            end
-        end
-        app.activeLayer = target
-    end)
-
-    spr:saveAs(spr.filename)
+    if not target then
+        if not {str(create_if_missing).lower()} then print("ERROR:Layer not found") return end
+        target = spr:newLayer()
+        target.name = "{safe_layer_name}"
+    end
+    if target.isGroup then print("ERROR:Select an image layer, not a group") return end
+    {save}
     print("OK")
     """
 
     success, output = AsepriteCommand.execute_lua_script_checked(script, filename)
 
     if success:
+        selection(filename)['layer'] = layer_name
         return f"Active layer set to '{layer_name}' in {filename}"
     else:
         return f"Failed to set layer: {output}"

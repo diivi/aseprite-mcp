@@ -1,11 +1,17 @@
 """Aseprite MCP - Model Context Protocol implementation for Aseprite."""
 
+import re
+
 from mcp.server.fastmcp import FastMCP
+from mcp.types import CallToolResult
 
 
 INSTRUCTIONS = """\
 Tools for drawing and animating pixel art in Aseprite. Sprites are small (16-64 px; a scene with a \
 character needs 128 px or more): work in passes and check each one.
+Use absolute paths. Before risky changes create_snapshot. Prefer batch_operations for multiple edits;
+use explicit layer_name and frame_index. For references use pixelate_image and match_reference_palette.
+Use check_loop_continuity, check_foot_sliding and animation_contact_sheet to inspect motion.
 
 1. Plan: write down the pixel box of each part (head, torso, legs, weapon) first; leave a 1-2 px margin.
 2. Silhouette in one flat color. Use shape tools (draw_line_at, draw_ellipse_at, fill_area_at) for big \
@@ -39,7 +45,28 @@ and change shape on every frame in the air. Call animation_workflow_guide before
 (use_case "idle" for idle and breathing loops).
 """
 
-mcp = FastMCP("aseprite", instructions=INSTRUCTIONS)
+# Preserve the legacy Python string API while reporting failures over MCP.
+_ERROR = re.compile(
+    r'^(?:Failed\b|ERROR:|Error drawing|Invalid\b|Unknown\b|Unsupported\b|Script failed|'
+    r'Too many frames|Image would be larger|No .+ data returned|Export reported|'
+    r'(?:File|Image|Directory|Layer|Output file) .+ (?:not found|already exists)$|'
+    r'(?:Frame|Region) .+ (?:out of range|is outside)|(?:Polygon|Path) requires|'
+    r'[\w /]+ (?:cannot be empty|must (?:be|use|end|start|have)))', re.I,
+)
+
+
+class SpriteServer(FastMCP):
+    async def call_tool(self, name, arguments):
+        result = await super().call_tool(name, arguments)
+        content = result[0] if isinstance(result, tuple) else result
+        if isinstance(content, list) and len(content) == 1:
+            text = getattr(content[0], 'text', '')
+            if _ERROR.match(text):
+                return CallToolResult(content=content, isError=True)
+        return result
+
+
+mcp = SpriteServer("aseprite", instructions=INSTRUCTIONS)
 
 __version__ = "0.1.0"
 __author__ = "Divyansh Singh"

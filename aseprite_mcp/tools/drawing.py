@@ -1,9 +1,33 @@
 import os
 from typing import List, Dict, Any
 from ..core.commands import AsepriteCommand, lua_escape
-from ..core.lua import FIND_LAYER, NORMALIZE_CEL, PSET
+from ..core.lua import EXPAND_CEL, FIND_LAYER, NORMALIZE_CEL, PSET
 from ..core.colors import parse_hex_color
 from .. import mcp
+from ..core.storage import selection
+
+
+def _selected(filename, script):
+    """Resolve session selection before using app.activeCel in basic tools."""
+    target = selection(filename)
+    layer = lua_escape(target.get('layer', ''))
+    return f'''
+    do
+        {FIND_LAYER}
+        {EXPAND_CEL}
+        local spr = app.activeSprite
+        if not spr then print('ERROR:No active sprite') return end
+        local layer = app.activeLayer
+        if "{layer}" ~= "" then layer = find_layer(spr, "{layer}") end
+        local frame = spr.frames[{target.get('frame', 1)}]
+        if not layer or layer.isGroup or not frame then
+            print('ERROR:Invalid selection; set layer and frame again') return
+        end
+        app.activeLayer = layer
+        app.activeFrame = frame
+        expand_cel(spr, layer, frame, true)
+    end
+    ''' + script
 
 
 def _parse_hex_color(value: str) -> tuple[int, int, int, int] | None:
@@ -49,8 +73,8 @@ async def draw_pixels(filename: str, pixels: List[Dict[str, Any]]) -> str:
     # offset into cel-local space because cel.image:putPixel uses
     # cel-local coordinates.
     for pixel in pixels:
-        x = pixel.get("x", 0)
-        y = pixel.get("y", 0)
+        x = int(pixel.get("x", 0))
+        y = int(pixel.get("y", 0))
         rgb = _parse_hex_color(pixel.get("color", "#000000"))
         if rgb is None:
             return f"Invalid color value: {pixel.get('color')}"
@@ -67,7 +91,7 @@ async def draw_pixels(filename: str, pixels: List[Dict[str, Any]]) -> str:
     print("OK")
     """
 
-    success, output = AsepriteCommand.execute_lua_script_checked(script, filename)
+    success, output = AsepriteCommand.execute_lua_script_checked(_selected(filename, script), filename)
 
     if success:
         return f"Pixels drawn successfully in {filename}"
@@ -151,7 +175,7 @@ async def draw_line(filename: str, x1: int, y1: int, x2: int, y2: int, color: st
     print("OK")
     """
 
-    success, output = AsepriteCommand.execute_lua_script_checked(script, filename)
+    success, output = AsepriteCommand.execute_lua_script_checked(_selected(filename, script), filename)
 
     if success:
         return f"Line drawn successfully in {filename}"
@@ -214,7 +238,7 @@ async def draw_rectangle(filename: str, x: int, y: int, width: int, height: int,
     print("OK")
     """
 
-    success, output = AsepriteCommand.execute_lua_script_checked(script, filename)
+    success, output = AsepriteCommand.execute_lua_script_checked(_selected(filename, script), filename)
 
     if success:
         return f"Rectangle drawn successfully in {filename}"
@@ -266,7 +290,7 @@ async def fill_area(filename: str, x: int, y: int, color: str = "#000000") -> st
     print("OK")
     """
 
-    success, output = AsepriteCommand.execute_lua_script_checked(script, filename)
+    success, output = AsepriteCommand.execute_lua_script_checked(_selected(filename, script), filename)
 
     if success:
         return f"Area filled successfully in {filename}"
@@ -324,7 +348,7 @@ async def draw_circle(filename: str, center_x: int, center_y: int, radius: int, 
     print("OK")
     """
 
-    success, output = AsepriteCommand.execute_lua_script_checked(script, filename)
+    success, output = AsepriteCommand.execute_lua_script_checked(_selected(filename, script), filename)
 
     if success:
         return f"Circle drawn successfully in {filename}"
@@ -367,19 +391,16 @@ async def draw_pixels_at(
     app.transaction(function()
         app.activeLayer = target
         app.activeFrame = spr.frames[idx]
-        local cel = target:cel(spr.frames[idx])
-        if not cel and {create_flag} then
-            local img = Image(spr.width, spr.height, spr.colorMode)
-            cel = spr:newCel(target, spr.frames[idx], img, Point(0, 0))
-        end
-        if not cel then return end
+        {EXPAND_CEL}
+        local cel = expand_cel(spr, target, spr.frames[idx], {create_flag})
+        if not cel then print("ERROR:No cel at that layer/frame") return end
         local img = cel.image
         local cox = cel.position.x
         local coy = cel.position.y
     """
     for pixel in pixels:
-        x = pixel.get("x", 0)
-        y = pixel.get("y", 0)
+        x = int(pixel.get("x", 0))
+        y = int(pixel.get("y", 0))
         rgb = _parse_hex_color(pixel.get("color", "#000000"))
         if rgb is None:
             return f"Invalid color value: {pixel.get('color')}"
@@ -479,12 +500,9 @@ async def draw_line_at(
     app.transaction(function()
         app.activeLayer = target
         app.activeFrame = spr.frames[idx]
-        local cel = target:cel(spr.frames[idx])
-        if not cel and {create_flag} then
-            local img = Image(spr.width, spr.height, spr.colorMode)
-            cel = spr:newCel(target, spr.frames[idx], img, Point(0, 0))
-        end
-        if not cel then return end
+        {EXPAND_CEL}
+        local cel = expand_cel(spr, target, spr.frames[idx], {create_flag})
+        if not cel then print("ERROR:No cel at that layer/frame") return end
         local img = cel.image
         local cox = cel.position.x
         local coy = cel.position.y
@@ -561,7 +579,7 @@ async def draw_rectangle_at(
             local img = Image(spr.width, spr.height, spr.colorMode)
             cel = spr:newCel(target, spr.frames[idx], img, Point(0, 0))
         end
-        if not cel then return end
+        if not cel then print("ERROR:No cel at that layer/frame") return end
         local color = Color({r}, {g}, {b}, {a})
         local tool = {'"rectangle"' if not fill else '"filled_rectangle"'}
         app.useTool({{
@@ -634,7 +652,7 @@ async def draw_circle_at(
             local img = Image(spr.width, spr.height, spr.colorMode)
             cel = spr:newCel(target, spr.frames[idx], img, Point(0, 0))
         end
-        if not cel then return end
+        if not cel then print("ERROR:No cel at that layer/frame") return end
         local color = Color({r}, {g}, {b}, {a})
         local tool = {'"ellipse"' if not fill else '"filled_ellipse"'}
         app.useTool({{
@@ -706,7 +724,7 @@ async def fill_area_at(
             local img = Image(spr.width, spr.height, spr.colorMode)
             cel = spr:newCel(target, spr.frames[idx], img, Point(0, 0))
         end
-        if not cel then return end
+        if not cel then print("ERROR:No cel at that layer/frame") return end
         local color = Color({r}, {g}, {b}, {a})
         app.useTool({{
             tool="paint_bucket",
@@ -825,7 +843,7 @@ async def draw_polygon(
         app.activeLayer = target
         app.activeFrame = spr.frames[idx]
         local cel = normalize_cel(spr, target, spr.frames[idx], {create_flag})
-        if not cel then return end
+        if not cel then print("ERROR:No cel at that layer/frame") return end
         local img = cel.image
         local color = Color({r}, {g}, {b}, {a})
         local pts = {{ {points_lua} }}
@@ -927,7 +945,7 @@ async def draw_path(
         app.activeLayer = target
         app.activeFrame = spr.frames[idx]
         local cel = normalize_cel(spr, target, spr.frames[idx], {create_flag})
-        if not cel then return end
+        if not cel then print("ERROR:No cel at that layer/frame") return end
         local img = cel.image
         local color = Color({r}, {g}, {b}, {a})
         local pts = {{ {points_lua} }}
@@ -1009,7 +1027,7 @@ async def apply_gradient_rect(
         app.activeLayer = target
         app.activeFrame = spr.frames[idx]
         local cel = normalize_cel(spr, target, spr.frames[idx], {create_flag})
-        if not cel then return end
+        if not cel then print("ERROR:No cel at that layer/frame") return end
         local img = cel.image
         local w = {width}
         local h = {height}
@@ -1098,7 +1116,7 @@ async def draw_ellipse_at(
             local img = Image(spr.width, spr.height, spr.colorMode)
             cel = spr:newCel(target, spr.frames[idx], img, Point(0, 0))
         end
-        if not cel then return end
+        if not cel then print("ERROR:No cel at that layer/frame") return end
         local color = Color({r}, {g}, {b}, {a})
         local tool = {'"filled_ellipse"' if fill else '"ellipse"'}
         app.useTool({{

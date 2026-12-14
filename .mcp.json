@@ -5,10 +5,13 @@
       "command": "uv",
       "args": [
         "run",
+        "--locked",
         "-m",
         "aseprite_mcp"
       ],
-      "env": {}
+      "inheritEnv": false,
+      "requestTimeoutMs": 130000,
+      "approveTools": ["run_lua_script", "start_preview_server", "stop_preview_server"]
     }
   }
 }

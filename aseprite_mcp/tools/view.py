@@ -313,8 +313,9 @@ async def view_sprite(
     text = (
         f"{os.path.basename(filename)}: {sw}x{sh}, {total} frame(s); "
         f"showing frame(s) {shown}{f' of layer {layer_name}' if layer_name else ''}{where} at {scale}x. "
-        f"Rulers give sprite coordinates (x across the top, y down the left)."
-    )
+    ).rstrip()
+    if rulers:
+        text += " Rulers give sprite coordinates (x across the top, y down the left)."
     if max(out.size) > MAX_SHEET_PX:
         text += f" The image is {out.width}x{out.height} and may be shrunk on your side; ask for fewer frames to see every pixel."
     if output_filename:

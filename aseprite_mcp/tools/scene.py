@@ -98,14 +98,15 @@ async def copy_layers_between_sprites(
         end
     end)
 
-    dst:saveAs(dst.filename)
+    local spr = dst
+    spr:saveAs(spr.filename)
     if #missing > 0 then
         print("MISSING:" .. table.concat(missing, ", "))
     end
     print("OK")
     """
 
-    success, output = AsepriteCommand.execute_lua_script_checked(script)
+    success, output = AsepriteCommand.write_sprite(script, None, target_filename, overwrite=True)
     if not success:
         return f"Failed to copy layers: {output}"
     missing = next(

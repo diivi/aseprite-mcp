@@ -19,3 +19,9 @@ from . import script
 from . import text
 from . import native_fx
 from . import view
+from . import batch
+from . import snapshots
+from . import reference
+from . import variants
+from . import motion
+from . import assets

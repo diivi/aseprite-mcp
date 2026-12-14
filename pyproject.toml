@@ -1,13 +1,15 @@
 [project]
 name = "aseprite-mcp"
 version = "0.1.0"
-description = "Add your description here"
+description = "MCP tools for drawing, animating and validating pixel art with Aseprite"
 readme = "README.md"
 requires-python = ">=3.13"
 dependencies = [
     "httpx>=0.28.1",
     "mcp[cli]>=1.30.0,<2",
     "pillow>=10.1.0",
+    "pydantic>=2.11,<3",
+    "python-dotenv>=1.0",
 ]
 
 [dependency-groups]
