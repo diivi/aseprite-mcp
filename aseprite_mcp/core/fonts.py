@@ -60,6 +60,7 @@ _SYSTEM_FONT_DIRS = (
     "/usr/share/fonts",
     "/usr/local/share/fonts",
     os.path.expanduser("~/.fonts"),
+    os.path.expanduser("~/.local/share/fonts"),
     "C:/Windows/Fonts",
 )
 
@@ -324,13 +325,11 @@ def _iter_system_fonts():
     for directory in _SYSTEM_FONT_DIRS:
         if not os.path.isdir(directory):
             continue
-        try:
-            entries = sorted(os.listdir(directory))
-        except OSError:
-            continue
-        for entry in entries:
-            if entry.lower().endswith(_TTF_EXT):
-                yield os.path.splitext(entry)[0], os.path.join(directory, entry), "truetype"
+        for root, subdirs, files in os.walk(directory):
+            subdirs.sort()
+            for entry in sorted(files):
+                if entry.lower().endswith(_TTF_EXT):
+                    yield os.path.splitext(entry)[0], os.path.join(root, entry), "truetype"
 
 
 def available_fonts() -> list[dict]:

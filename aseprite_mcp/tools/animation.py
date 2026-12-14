@@ -315,7 +315,7 @@ async def set_cel_position(
                 source_frame = idx
             end
             if source_frame < 1 or source_frame > #spr.frames then
-                return
+                print("ERROR:Source frame out of range") return
             end
             local source_cel = target_layer:cel(spr.frames[source_frame])
             if source_cel then
@@ -326,7 +326,7 @@ async def set_cel_position(
                 cel = spr:newCel(target_layer, frame, img, Point(0, 0))
             end
         end
-        if not cel then return end
+        if not cel then print("ERROR:No cel at that layer/frame") return end
         cel.position = Point({x}, {y})
     end)
 

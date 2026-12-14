@@ -1,4 +1,6 @@
-import glob
+from ..core.outputs import render
+from ..core.storage import sprite_header
+from pathlib import Path
 import os
 import tempfile
 from ..core.commands import AsepriteCommand, lua_escape, reject_traversal
@@ -25,25 +27,9 @@ async def export_sprite(filename: str, output_filename: str, format: str = "png"
     if not output_filename.lower().endswith(f".{format}"):
         output_filename = f"{output_filename}.{format}"
     
-    # For animated exports
-    if format == "gif":
-        args = ["--batch", filename, "--save-as", output_filename]
-        success, output = AsepriteCommand.run_command(args)
-    else:
-        # For still image exports
-        args = ["--batch", filename, "--save-as", output_filename]
-        success, output = AsepriteCommand.run_command(args)
-
-    # Aseprite exits 0 even when it cannot write the requested format
-    # (e.g. format="json"). Confirm a file actually appeared. A multi-frame
-    # sprite saved to a still format produces frame-numbered siblings
-    # (out1.png, out2.png, ...) instead of the exact name, so accept those
-    # too — same convention as export_frame.
-    if success:
-        base, ext = os.path.splitext(output_filename)
-        if not os.path.exists(output_filename) and not glob.glob(f"{base}*{ext}"):
-            success = False
-            output = "Aseprite exited 0 but wrote no file (the format may not be writable via --save-as)"
+    if err := reject_traversal(output_filename):
+        return err
+    success, output = render(['--batch', filename, '--save-as', output_filename], filename)
 
     if success:
         return f"Sprite exported successfully to {output_filename}"
@@ -72,19 +58,15 @@ async def copy_sprite(filename: str, output_filename: str, overwrite: bool = Fal
     if os.path.exists(output_filename) and not overwrite:
         return f"Output file {output_filename} already exists"
 
-    safe_path = lua_escape(output_filename.replace("\\", "/"))
-    script = f"""
+    script = """
     local spr = app.activeSprite
     if not spr then print("ERROR:No active sprite") return end
 
-    spr:saveAs("{safe_path}")
+    spr:saveAs(spr.filename)
     print("OK")
     """
 
-    success, output = AsepriteCommand.execute_lua_script_checked(script, filename)
-    if success and not os.path.exists(output_filename):
-        success = False
-        output = "Aseprite exited 0 but wrote no file"
+    success, output = AsepriteCommand.write_sprite(script, filename, output_filename, overwrite)
     if success:
         return f"Sprite copied to {output_filename}"
     return f"Failed to copy sprite: {output}"
@@ -118,6 +100,9 @@ async def export_frame(
     if not output_filename.lower().endswith(".png"):
         output_filename = f"{output_filename}.png"
 
+    if frame_index < 1 or (filename.lower().endswith(('.ase', '.aseprite')) and
+                           frame_index > sprite_header(Path(filename))['frames']):
+        return 'Invalid frame index'
     f0 = frame_index - 1  # CLI --frame-range is 0-based
     args = [
         "--batch", filename,
@@ -125,19 +110,9 @@ async def export_frame(
         "--scale", str(scale),
         "--save-as", output_filename,
     ]
-    success, output = AsepriteCommand.run_command(args)
+    success, output = render(args, filename, single=True)
     if not success:
         return f"Failed to export frame: {output}"
-
-    # With multi-frame sprites Aseprite may append the frame number to
-    # the filename; rename the produced file when that happens.
-    if not os.path.exists(output_filename):
-        base, ext = os.path.splitext(output_filename)
-        candidates = sorted(glob.glob(f"{base}*{ext}"))
-        if candidates:
-            os.replace(candidates[0], output_filename)
-        else:
-            return f"Export reported success but {output_filename} was not created"
     return f"Frame {frame_index} exported to {output_filename} at {scale}x"
 
 
@@ -224,13 +199,7 @@ async def export_spritesheet(
             args.append("--list-tags")
     args += ["--sheet", output_filename]
 
-    success, output = AsepriteCommand.run_command(args)
-    if success and not os.path.exists(output_filename):
-        success = False
-        output = "Aseprite exited 0 but wrote no sheet file"
-    if success and data_filename and not os.path.exists(data_filename):
-        success = False
-        output = "Aseprite exited 0 but wrote no data file"
+    success, output = render(args, filename, single=True, metadata=data_filename)
     if success:
         msg = f"Sprite sheet exported to {output_filename} ({sheet_type})"
         if data_filename:
@@ -266,15 +235,10 @@ async def export_layers(
         "--split-layers", filename,
         "--save-as", os.path.join(output_directory, "{layer}.png"),
     ]
-    success, output = AsepriteCommand.run_command(args)
+    success, output = render(args, filename)
     if not success:
         return f"Failed to export layers: {output}"
-    produced = sorted(
-        os.path.basename(p) for p in glob.glob(os.path.join(output_directory, "*.png"))
-    )
-    if not produced:
-        return "Failed to export layers: Aseprite exited 0 but wrote no PNG files"
-    return f"Layers exported to {output_directory}: {', '.join(produced)}"
+    return f"Layers exported to {output_directory}: {output}"
 
 
 @mcp.tool()
@@ -320,15 +284,7 @@ async def export_tag(
     if scale > 1:
         args += ["--scale", str(scale)]
     args += ["--save-as", output_filename]
-    success, output = AsepriteCommand.run_command(args)
-    if success:
-        # A multi-frame tag saved to a still format produces frame-numbered
-        # siblings instead of the exact name — accept those, same convention
-        # as export_sprite/export_frame.
-        base, ext = os.path.splitext(output_filename)
-        if not os.path.exists(output_filename) and not glob.glob(f"{base}*{ext}"):
-            success = False
-            output = "Aseprite exited 0 but wrote no file"
+    success, output = render(args, filename)
     if success:
         return f"Tag '{tag_name}' exported to {output_filename}"
     return f"Failed to export tag: {output}"
@@ -423,14 +379,7 @@ async def export_animation(
         if scale > 1:
             args += ["--scale", str(scale)]
         args += ["--save-as", output_filename]
-        success, output = AsepriteCommand.run_command(args)
-
-    if success:
-        # A PNG sequence is written as frame-numbered siblings of the name.
-        base, ext = os.path.splitext(output_filename)
-        if not os.path.exists(output_filename) and not glob.glob(f"{base}*{ext}"):
-            success = False
-            output = "Aseprite exited 0 but wrote no file"
+        success, output = render(args, filename)
     if not success:
         return f"Failed to export animation: {output}"
     what = f"Tag '{tag}'" if tag else "Animation"
