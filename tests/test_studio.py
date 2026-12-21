@@ -1,6 +1,7 @@
 """Round-trip tests against real Aseprite, including failure boundaries."""
 import asyncio
 import json
+import os
 import sys
 from pathlib import Path
 
@@ -58,6 +59,24 @@ def test_failed_and_concurrent_saves_never_replace_other_edits(art):
             path.write_bytes(saved)
             source.write_bytes(b'other writer')
     assert source.read_bytes() == b'other writer'
+
+
+def test_new_files_without_hard_links(tmp_path, monkeypatch):
+    # exFAT, FAT32 and some network shares cannot hard-link.
+    def unsupported(*_):
+        raise OSError(45, 'Operation not supported')
+
+    monkeypatch.setattr(os, 'link', unsupported)
+    name = str(tmp_path / 'plain.aseprite')
+    ok(run(canvas.create_canvas(4, 4, name)))
+    saved = Path(name).read_bytes()
+    assert 'already exists' in run(canvas.create_canvas(2, 2, name))
+    assert saved == Path(name).read_bytes()
+    with pytest.raises(FileExistsError):
+        with staged(tmp_path / 'raced.png') as path:
+            path.write_bytes(b'new')
+            (tmp_path / 'raced.png').write_bytes(b'other writer')
+    assert (tmp_path / 'raced.png').read_bytes() == b'other writer'
 
 
 def test_session_selection_and_missing_layer(art):
@@ -252,7 +271,9 @@ def test_cleanup_alpha_and_single_pixel(tmp_path):
 
 def test_stdio_reports_errors_and_images(art):
     async def exercise():
-        params = StdioServerParameters(command=sys.executable, args=['-m', 'aseprite_mcp'])
+        # The MCP client passes only a few variables by default; keep ASEPRITE_PATH.
+        params = StdioServerParameters(command=sys.executable, args=['-m', 'aseprite_mcp'],
+                                       env=dict(os.environ))
         async with stdio_client(params) as (read, write), ClientSession(read, write) as client:
             await client.initialize()
             missing = await client.call_tool('set_layer', {'filename': art, 'layer_name': 'absent'})

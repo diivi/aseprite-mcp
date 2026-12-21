@@ -2,11 +2,11 @@
 
 A Python MCP server that gives AI assistants full control over [Aseprite](https://www.aseprite.org/) for creating pixel art and animated sprites.
 
-**144 tools** — canvas, drawing, layers, animation, palettes, effects, slices, tilemaps, exports, visual-feedback/analysis tools, and a raw Lua escape hatch. The tool set is designed so an LLM has everything it needs to produce *good* pixel art, not just primitives: shading ramps with hue shifting, ordered dithering, outlines, retro palette presets with quantization, onion-skin renders, and frame diffing, bounds and lint checks for animation work.
+**144 tools across 24 categories** — canvas, drawing, layers, animation, palettes, effects, slices, tilemaps, exports, visual-feedback/analysis tools, and a raw Lua escape hatch. The tool set is designed so an LLM has everything it needs to produce *good* pixel art, not just primitives: shading ramps with hue shifting, ordered dithering, outlines, retro palette presets with quantization, onion-skin renders, and frame diffing, bounds and lint checks for animation work.
 
 ## Studio workflow
 
-This fork adds 21 tools. Use absolute paths: relative paths resolve inside the server's working directory. Frame indices are 1-based; pixels start at (0, 0). This is a disk-based workflow, not a connection to an open editor. Save any GUI edits first.
+These 21 tools cover safe editing, reference conversion, variants, motion checks and delivery. Use absolute paths: relative paths resolve inside the server's working directory. Frame indices are 1-based; pixels start at (0, 0). This is a disk-based workflow, not a connection to an open editor. Save any GUI edits first.
 
 ### Safe editing and batch operations
 
@@ -115,8 +115,6 @@ The Fable 5 tasks recreate the benchmark from [Draw Me a Swordsman](https://ljvm
 
 ## Tool Categories
 
-The table below covers the original 123 tools. The additional tools are listed in [Studio workflow](#studio-workflow).
-
 | Category | Tools | Description |
 |----------|------:|-------------|
 | [Canvas](#canvas) | 7 | Create sprites, manage layers/frames, set the active state |
@@ -137,6 +135,12 @@ The table below covers the original 123 tools. The additional tools are listed i
 | [Scene](#scene) | 1 | Copy layers between sprite files |
 | [Preview & Guide](#preview--guide) | 3 | Local HTTP preview server, workflow guide |
 | [Scripting](#scripting) | 1 | Raw Lua escape hatch for anything not covered above |
+| [Batch](#safe-editing-and-batch-operations) | 2 | Several edits in one Aseprite launch with one all-or-nothing save |
+| [Snapshots](#safe-editing-and-batch-operations) | 4 | Checksummed checkpoints, visual comparison, restore with undo |
+| [Reference conversion](#references-and-variants) | 6 | Still image to pixel art: background removal, nearest-neighbor resize, cleanup, palette extraction and matching |
+| [Variants](#references-and-variants) | 3 | Mirrored animations, direction variants, character recolors |
+| [Motion checks](#review-and-deliver) | 3 | Contact sheets, loop-seam and foot-sliding diagnostics |
+| [Style & asset packs](#review-and-deliver) | 3 | Shared style profiles, style validation, PNG/JSON asset packs |
 
 ### Canvas
 
