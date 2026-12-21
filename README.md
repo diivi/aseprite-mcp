@@ -2,7 +2,7 @@
 
 A Python MCP server that gives AI assistants full control over [Aseprite](https://www.aseprite.org/) for creating pixel art and animated sprites.
 
-**144 tools across 24 categories** — canvas, drawing, layers, animation, palettes, effects, slices, tilemaps, exports, visual-feedback/analysis tools, and a raw Lua escape hatch. The tool set is designed so an LLM has everything it needs to produce *good* pixel art, not just primitives: shading ramps with hue shifting, ordered dithering, outlines, retro palette presets with quantization, onion-skin renders, and frame diffing, bounds and lint checks for animation work.
+**145 tools across 24 categories** — canvas, drawing, layers, animation, palettes, effects, slices, tilemaps, exports, visual-feedback/analysis tools, and a raw Lua escape hatch. The tool set is designed so an LLM has everything it needs to produce *good* pixel art, not just primitives: shading ramps with hue shifting, ordered dithering, outlines, retro palette presets with quantization, onion-skin renders, and frame diffing, bounds and lint checks for animation work.
 
 ## Studio workflow
 
@@ -29,7 +29,7 @@ With an existing 16×16 `hero.aseprite`, call `batch_operations` with:
 }
 ```
 
-One Aseprite launch and one staged save. An invalid step discards the batch. Use `list_batch_operations` for the 39 supported tools. Pass each tool's normal arguments except `filename`, using `type` for the tool name (1–128 steps, up to 2 MB). Raw Lua, exports and other file operations cannot be batched. `set_frame` and `set_layer` affect basic drawing calls in this server process only; use explicit layer/frame tools for repeatable results. Raw Lua bypasses staged saves and should only be used with trusted scripts.
+One Aseprite launch and one staged save. An invalid step discards the batch. Use `list_batch_operations` for the 40 supported tools. Pass each tool's normal arguments except `filename`, using `type` for the tool name (1–128 steps, up to 2 MB). Raw Lua, exports and other file operations cannot be batched. `set_frame` and `set_layer` affect basic drawing calls in this server process only; use explicit layer/frame tools for repeatable results. Raw Lua bypasses staged saves and should only be used with trusted scripts.
 
 ### References and variants
 
@@ -182,6 +182,7 @@ draw_rows(filename="mug.aseprite", layer_name="mug", frame_index=1, x=4, y=2,
 | `fill_area` / `fill_area_at` | Paint-bucket flood fill |
 | `apply_gradient_rect` | Smooth linear gradient fill in a rectangle |
 | `draw_rows` | Pixels as rows of characters plus a colour legend, like ASCII art, with an optional 1px outline — the compact way to place hand-chosen detail (faces, hands, animals, handles) |
+| `draw_frames` | A whole animation or sheet of variants from character rows in one call: creates the layer, the frames, their durations and tags |
 | `draw_iso_box` | Solid 2:1 isometric box with clean 2-1 edges and a colour per face, for furniture and props |
 
 ### Text
@@ -347,7 +348,7 @@ Native filters run Aseprite's own engine commands on a layer and frame:
 |------|-------------|
 | `export_sprite` | Export to PNG, GIF, JPG, ... |
 | `export_frame` | Export one frame as PNG with integer upscaling (to look at your work, use `view_sprite`) |
-| `export_spritesheet` | Sprite sheet (horizontal/vertical/rows/columns/packed) with optional JSON metadata and per-tag filtering |
+| `export_spritesheet` | Sprite sheet (horizontal/vertical/rows/columns/packed) with optional JSON metadata and per-tag filtering; `trim` cuts each frame to its pixels |
 | `export_layers` | One PNG per layer |
 | `export_tag` | Export an animation tag as GIF or PNG sequence |
 | `export_animation` | GIF or PNG sequence of every frame or one tag, scaled, optionally on a solid background — the sprite itself is never changed |

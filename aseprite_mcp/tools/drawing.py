@@ -1,7 +1,7 @@
 import os
 from typing import List, Dict, Any
 from ..core.commands import AsepriteCommand, lua_escape
-from ..core.lua import EXPAND_CEL, FIND_LAYER, NORMALIZE_CEL, PSET
+from ..core.lua import EXPAND_CEL, FIND_LAYER, LAYER_NOT_FOUND, NORMALIZE_CEL, PSET
 from ..core.colors import parse_hex_color
 from .. import mcp
 from ..core.storage import selection
@@ -1181,6 +1181,7 @@ def _paint_pixels(filename: str, layer_name: str, frame_index: int,
     {NORMALIZE_CEL}
     {PSET}
     {FIND_LAYER}
+    {LAYER_NOT_FOUND}
     local spr = app.activeSprite
     if not spr then print("ERROR:No active sprite") return end
 
@@ -1188,7 +1189,7 @@ def _paint_pixels(filename: str, layer_name: str, frame_index: int,
     if idx < 1 or idx > #spr.frames then print("ERROR:Frame index out of range") return end
 
     local target = find_layer(spr, "{safe_layer_name}")
-    if not target then print("ERROR:Layer not found") return end
+    if not target then print("ERROR:" .. layer_not_found(spr, "{safe_layer_name}")) return end
 
     local palette = {{ {palette_lua} }}
     -- {{y, x_first, x_last, palette index}}, sprite-global
@@ -1214,6 +1215,49 @@ def _paint_pixels(filename: str, layer_name: str, frame_index: int,
     print("OK")
     """
     return AsepriteCommand.execute_lua_script_checked(script, filename)
+
+
+def _parse_legend(legend: Dict[str, Any]) -> dict[str, tuple] | str:
+    """A draw_rows legend as {character: rgba}, or an error message."""
+    colors = {}
+    for ch, value in legend.items():
+        if len(ch) != 1:
+            return f"Invalid legend key {ch!r}: keys must be single characters"
+        if value in (None, ""):
+            continue
+        rgba = _parse_hex_color(str(value))
+        if rgba is None:
+            return f"Invalid color value for {ch!r}: {value}"
+        colors[ch] = rgba
+    return colors
+
+
+def _parse_rows(rows: List[str], colors: dict[str, tuple], x: int, y: int):
+    """({(x, y): rgba}, {unknown character: count}) for rows drawn at (x, y), or an error message."""
+    if not rows:
+        return "Invalid rows: give at least one row"
+    width = len(rows[0])
+    for i, row in enumerate(rows):
+        if len(row) != width:
+            return (f"Invalid rows: row {i + 1} is {len(row)} characters wide but row 1 is {width}; "
+                    f"all rows must be the same width (row {i + 1}: {row!r})")
+    pixels, unknown = {}, {}
+    for r, row in enumerate(rows):
+        for c, ch in enumerate(row):
+            if ch in colors:
+                pixels[(x + c, y + r)] = colors[ch]
+            elif ch not in ". ":
+                unknown[ch] = unknown.get(ch, 0) + 1
+    if not pixels:
+        return "Invalid rows: nothing to draw; every character is '.' or missing from the legend"
+    return pixels, unknown
+
+
+def _unknown_note(unknown: dict[str, int]) -> str:
+    if not unknown:
+        return ""
+    listed = ", ".join(f"{ch!r} ({n} px)" for ch, n in unknown.items())
+    return f". Skipped characters missing from the legend: {listed}"
 
 
 @mcp.tool()
@@ -1258,39 +1302,20 @@ async def draw_rows(
     """
     if not os.path.exists(filename):
         return f"File {filename} not found"
-    if not rows:
-        return "Invalid rows: give at least one row"
-    width = len(rows[0])
-    for i, row in enumerate(rows):
-        if len(row) != width:
-            return (f"Invalid rows: row {i + 1} is {len(row)} characters wide but row 1 is {width}; "
-                    f"all rows must be the same width (row {i + 1}: {row!r})")
-
-    colors = {}
-    for ch, value in legend.items():
-        if len(ch) != 1:
-            return f"Invalid legend key {ch!r}: keys must be single characters"
-        if value in (None, ""):
-            continue
-        rgba = _parse_hex_color(str(value))
-        if rgba is None:
-            return f"Invalid color value for {ch!r}: {value}"
-        colors[ch] = rgba
+    colors = _parse_legend(legend)
+    if isinstance(colors, str):
+        return colors
     outline_rgba = None
     if outline:
         outline_rgba = _parse_hex_color(outline)
         if outline_rgba is None:
             return f"Invalid color value: {outline}"
 
-    pixels, unknown = {}, {}
-    for r, row in enumerate(rows):
-        for c, ch in enumerate(row):
-            if ch in colors:
-                pixels[(x + c, y + r)] = colors[ch]
-            elif ch not in ". ":
-                unknown[ch] = unknown.get(ch, 0) + 1
-    if not pixels:
-        return "Invalid rows: nothing to draw; every character is '.' or missing from the legend"
+    parsed = _parse_rows(rows, colors, x, y)
+    if isinstance(parsed, str):
+        return parsed
+    pixels, unknown = parsed
+    width = len(rows[0])
 
     edge = _outline_of(pixels, outline_rgba) if outline_rgba else {}
 
@@ -1301,10 +1326,145 @@ async def draw_rows(
     text = (f"Drew {len(pixels)} pixels ({width}x{len(rows)} rows at {x},{y})"
             f"{f' and a {len(edge)} px outline' if edge else ''} on '{layer_name}' "
             f"frame {frame_index} in {filename}")
-    if unknown:
-        listed = ", ".join(f"{ch!r} ({n} px)" for ch, n in unknown.items())
-        text += f". Skipped characters missing from the legend: {listed}"
-    return text
+    return text + _unknown_note(unknown)
+
+
+@mcp.tool()
+async def draw_frames(
+    filename: str,
+    layer_name: str,
+    frames: List[Dict[str, Any]],
+    legend: Dict[str, Any],
+    start_frame: int = 1,
+    x: int = 0,
+    y: int = 0,
+    tag: str = "",
+) -> str:
+    """Draw many animation frames from character rows in one call.
+
+    draw_rows for a whole animation or sheet of variants: each entry of
+    `frames` is one frame, drawn with the shared legend. The layer and any
+    frames that don't exist yet are created, so a new sprite needs only
+    create_canvas first. New frames start empty on every layer. All of it is
+    checked before anything is drawn.
+
+        frames=[{"rows": ["..K..", ".KSK."], "duration": 120},
+                {"rows": [".KKK.", "KSSSK"], "duration": 80, "y": 1, "tag": "blink"}]
+
+    Args:
+        filename: Aseprite file to modify
+        layer_name: Layer to draw on; created on top if missing
+        frames: One dict per frame: "rows" (as in draw_rows), and optionally
+            "duration" in ms, "x"/"y" (this frame's own position) and "tag"
+            (consecutive frames with the same tag become one animation tag)
+        legend: Single character -> hex colour, shared by all frames
+        start_frame: Frame the first entry goes to, starting at 1; at most one
+            past the last frame, to append
+        x: Left edge of the rows, unless a frame gives its own
+        y: Top edge of the rows, unless a frame gives its own
+        tag: Optional tag for frames without one of their own
+    """
+    if not os.path.exists(filename):
+        return f"File {filename} not found"
+    if not frames:
+        return "Invalid frames: give at least one frame"
+    colors = _parse_legend(legend)
+    if isinstance(colors, str):
+        return colors
+
+    palette: dict[tuple, int] = {}
+    entries, tags, unknown = [], [], {}
+    for n, frame in enumerate(frames):
+        if not isinstance(frame, dict) or not isinstance(frame.get("rows"), list):
+            return f"Invalid frame {n + 1}: needs a 'rows' list"
+        extra = set(frame) - {"rows", "duration", "x", "y", "tag"}
+        if extra:
+            return f"Invalid frame {n + 1}: unknown keys {sorted(extra)}"
+        try:
+            fx, fy = int(frame.get("x", x)), int(frame.get("y", y))
+            duration = int(frame.get("duration", 0))
+        except (TypeError, ValueError):
+            return f"Invalid frame {n + 1}: x, y and duration must be whole numbers"
+        if duration < 0 or duration > 65535:
+            return f"Invalid frame {n + 1}: duration must be 1 to 65535 ms"
+        parsed = _parse_rows(frame["rows"], colors, fx, fy)
+        if isinstance(parsed, str):
+            return f"Invalid frame {n + 1}: {parsed}"
+        pixels, missing = parsed
+        for ch, count in missing.items():
+            unknown[ch] = unknown.get(ch, 0) + count
+        runs = ", ".join(
+            f"{{{ry},{x0},{x1},{palette.setdefault(c, len(palette) + 1)}}}"
+            for ry, x0, x1, c in _runs(pixels))
+        entries.append(f"{{ms={duration}, runs={{{runs}}}}}")
+        name = str(frame.get("tag", tag) or "")
+        if name and tags and tags[-1][0] == name and tags[-1][2] == n - 1:
+            tags[-1][2] = n
+        elif name:
+            tags.append([name, n, n])
+
+    palette_lua = ", ".join(f"Color({r}, {g}, {b}, {a})" for r, g, b, a in palette)
+    frames_lua = ",\n".join(entries)
+    tags_lua = ", ".join(f'{{"{lua_escape(name)}", {a}, {b}}}' for name, a, b in tags)
+    safe_layer_name = lua_escape(layer_name)
+    script = f"""
+    {NORMALIZE_CEL}
+    {PSET}
+    {FIND_LAYER}
+    local spr = app.activeSprite
+    if not spr then print("ERROR:No active sprite") return end
+    local first = {start_frame}
+    if first < 1 or first > #spr.frames + 1 then
+        print("ERROR:start_frame must be 1 to " .. (#spr.frames + 1))
+        return
+    end
+    local target = find_layer(spr, "{safe_layer_name}")
+    if target and (target.isGroup or target.isTilemap) then
+        print("ERROR:'{safe_layer_name}' is a group or tilemap layer, not one to draw on")
+        return
+    end
+
+    local palette = {{ {palette_lua} }}
+    -- per frame: ms (0 keeps it) and runs of {{y, x_first, x_last, palette index}}
+    local frames = {{
+{frames_lua}
+    }}
+    local tags = {{ {tags_lua} }}
+
+    app.transaction(function()
+        if not target then
+            target = spr:newLayer()
+            target.name = "{safe_layer_name}"
+        end
+        for n, entry in ipairs(frames) do
+            local idx = first + n - 1
+            if idx > #spr.frames then spr:newEmptyFrame(#spr.frames + 1) end
+            local frame = spr.frames[idx]
+            if entry.ms > 0 then frame.duration = entry.ms / 1000 end
+            local img = normalize_cel(spr, target, frame, true).image
+            for _, run in ipairs(entry.runs) do
+                for px = run[2], run[3] do
+                    pset(img, px, run[1], palette[run[4]])
+                end
+            end
+        end
+        for _, t in ipairs(tags) do
+            local made = spr:newTag(first + t[2], first + t[3])
+            made.name = t[1]
+        end
+    end)
+
+    spr:saveAs(spr.filename)
+    print("OK")
+    """
+    success, output = AsepriteCommand.execute_lua_script_checked(script, filename)
+    if not success:
+        return f"Failed to draw frames: {output}"
+    text = (f"Drew {len(frames)} frames ({start_frame} to {start_frame + len(frames) - 1}) "
+            f"on '{layer_name}' in {filename}")
+    if tags:
+        text += "; tags " + ", ".join(f"'{name}' {start_frame + a}-{start_frame + b}" for name, a, b in tags)
+    return text + _unknown_note(unknown)
 
 
 def _iso_box_faces(x: int, y: int, z: int, w: int, d: int, h: int):

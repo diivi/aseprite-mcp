@@ -52,6 +52,7 @@ def test_catalog_roundtrip(tmp_path):
         dict(type='rename_layer', layer_name='art', new_name='finished'),
         dict(type='create_slice', name='origin', **bounds),
         dict(type='set_slice_pivot', name='origin', x=1, y=1),
+        dict(type='draw_frames', layer_name='extra', frames=[dict(rows=['X'])], legend={'X': '#00FF00'}),
     ]
     assert sorted(step['type'] for step in operations) == json.loads(run(batch.list_batch_operations()))
     result = run(batch.batch_operations(filename, operations))

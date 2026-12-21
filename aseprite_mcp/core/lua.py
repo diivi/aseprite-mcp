@@ -54,6 +54,23 @@ local function find_layer(spr, name)
 end
 """
 
+# What to say when find_layer() found nothing: the names there are, so the next
+# call can use one of them.
+LAYER_NOT_FOUND = """
+local function layer_not_found(spr, name)
+    local names = {}
+    local function collect(layers, prefix)
+        for _, layer in ipairs(layers) do
+            names[#names + 1] = "'" .. prefix .. layer.name .. "'"
+            if layer.isGroup then collect(layer.layers, prefix .. layer.name .. "/") end
+        end
+    end
+    collect(spr.layers, "")
+    local more = #names > 20 and (" and " .. (#names - 20) .. " more") or ""
+    return "Layer not found: '" .. name .. "'. Layers: " .. table.concat(names, ", ", 1, math.min(#names, 20)) .. more
+end
+"""
+
 # Hide every layer except `target` (and the groups holding it) so a later
 # flatten() renders that layer alone. Run it on a clone, never the original.
 # A hidden target is shown; children of a target group keep their own

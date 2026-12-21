@@ -13,7 +13,7 @@ from . import animation, canvas, drawing, fx, layers, palette, selection, slices
 # Deliberately not the MCP registry: no raw Lua, filesystem, process or nested batch calls.
 _ALLOWED = {fn.__name__: fn for fn in (
     canvas.add_layer, canvas.add_group, canvas.add_frame, canvas.set_frame_duration,
-    drawing.draw_rows, drawing.draw_pixels_at, drawing.draw_line_at, drawing.draw_circle_at,
+    drawing.draw_rows, drawing.draw_frames, drawing.draw_pixels_at, drawing.draw_line_at, drawing.draw_circle_at,
     drawing.draw_rectangle_at, drawing.draw_ellipse_at, drawing.fill_area_at, drawing.draw_iso_box,
     animation.add_frames, animation.set_tag, animation.copy_frame, animation.copy_cel,
     animation.create_cel, animation.clear_cel, animation.set_cel_position, animation.set_cel_opacity,

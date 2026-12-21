@@ -127,6 +127,7 @@ async def export_spritesheet(
     tag_name: str = "",
     data_format: str = "json-array",
     list_tags: bool = False,
+    trim: bool = False,
 ) -> str:
     """Export frames as a sprite sheet, optionally with a JSON data file.
 
@@ -140,6 +141,8 @@ async def export_spritesheet(
         tag_name: Only include frames of this animation tag (default: all frames)
         data_format: JSON format for the data file: "json-array" (default) or "json-hash"
         list_tags: Include animation tag metadata in the JSON data file (default: False)
+        trim: Cut each frame to its own pixels; the data file's spriteSourceSize
+            then says where it sat on the canvas (default: False)
     """
     if not os.path.exists(filename):
         return f"File {filename} not found"
@@ -190,6 +193,8 @@ async def export_spritesheet(
     args += ["--sheet-type", sheet_type]
     if padding > 0:
         args += ["--shape-padding", str(padding)]
+    if trim:
+        args.append("--trim")
     if data_filename:
         err = reject_traversal(data_filename)
         if err:

@@ -32,7 +32,7 @@ If it does not read, change the shape, not the details.
 7. Objects sit fully on their surfaces, away from edges, and parts stay attached: a handle touches its \
 mug, leaves grow from their pot.
 
-Reach for these before writing Lua: draw_rows / read_rows (pixels as text), draw_text (numbers, labels), \
+Reach for these before writing Lua: draw_rows / read_rows (pixels as text), draw_frames (a whole animation as text), draw_text (numbers, labels), \
 replace_color / remap_colors_in_cel_range (hit flashes, recolours), export_animation / export_tag (GIF \
 previews, scaled, on a background), compare_frames and get_bounds (did a part move? where is it?). \
 run_lua_script is the last resort.
