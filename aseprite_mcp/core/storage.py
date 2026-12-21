@@ -1,5 +1,6 @@
 """Publish only completed outputs. Staging is on the destination filesystem."""
 import os
+import shutil
 import stat
 import struct
 import tempfile
@@ -51,7 +52,21 @@ def staged(filename, overwrite=False):
             os.replace(new, dest)
         else:
             # Atomic no-clobber even if another writer created the file meanwhile.
-            os.link(new, dest)
+            try:
+                os.link(new, dest)
+            except FileExistsError:
+                raise
+            except OSError:
+                # No hard links here (exFAT, FAT32, some network shares). An
+                # exclusive create still refuses to replace a file that appeared.
+                with open(dest, 'xb') as out:
+                    try:
+                        with new.open('rb') as src:
+                            shutil.copyfileobj(src, out)
+                    except BaseException:
+                        out.close()
+                        os.unlink(dest)
+                        raise
 
 
 # Selection belongs to this stdio session, not to a temporary Aseprite process.
