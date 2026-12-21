@@ -5,6 +5,8 @@ import re
 from mcp.server.fastmcp import FastMCP
 from mcp.types import CallToolResult
 
+from .core.offload import off_loop
+
 
 INSTRUCTIONS = """\
 Tools for drawing and animating pixel art in Aseprite. Sprites are small (16-64 px; a scene with a \
@@ -56,6 +58,10 @@ _ERROR = re.compile(
 
 
 class SpriteServer(FastMCP):
+    def add_tool(self, fn, *args, **kwargs):
+        """Register `fn` so that it never blocks the event loop (core/offload.py)."""
+        return super().add_tool(off_loop(fn), *args, **kwargs)
+
     async def call_tool(self, name, arguments):
         result = await super().call_tool(name, arguments)
         content = result[0] if isinstance(result, tuple) else result
