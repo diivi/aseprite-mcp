@@ -122,3 +122,11 @@ def test_a_slow_call_does_not_hold_up_the_server(tmp_path, monkeypatch):
 
 def test_a_list_of_files_locks_each_of_them():
     assert len(_paths({"filenames": ["a.aseprite", "b.aseprite"], "output_directory": "out", "label": "a"})) == 3
+
+
+def test_palette_match_locks_the_reference_image():
+    args = {"filename": "hero.png", "output_filename": "variant.png"}
+    assert _paths({**args, "reference": "./palette.png"}) == _paths(
+        {"filenames": ["hero.png", "variant.png", "palette.png"]}
+    )
+    assert _paths({**args, "reference": "", "palette": ["#AABBCC"]}) == _paths(args)

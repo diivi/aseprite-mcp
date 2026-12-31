@@ -23,7 +23,7 @@ def _paths(arguments: dict) -> list[str]:
     """The distinct files a call names, sorted so every call locks in the same order."""
     found = set()
     for name, value in arguments.items():
-        if not name.endswith(_PATH_PARAMS):
+        if name != "reference" and not name.endswith(_PATH_PARAMS):
             continue
         for path in value if isinstance(value, (list, tuple)) else [value]:
             if isinstance(path, str) and path:
